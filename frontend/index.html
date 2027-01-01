@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio Lens — Cut. Grade. Post.</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/styles.css"></head>
+<body>
+<div class="filmstrip left"></div><div class="filmstrip right"></div>
+<header class="nav"><a class="logo" href="#">🎬 STUDIO<span>LENS</span></a>
+<nav><a href="#analyze">Analyze</a><a href="#styles">Styles</a><a href="#ask">Assistant</a><a href="#history">History</a></nav>
+<span class="badge">v4 · local-first</span></header>
+
+<section class="hero">
+<p class="kicker">VIDEO INTELLIGENCE FOR CREATORS</p>
+<h1>CUT.<br><em>GRADE.</em><br>POST.</h1>
+<p class="sub">Drop any video. Studio Lens measures its colour, cuts, pacing, motion and audio — then hands you the editing blueprint to recreate the look. Measured, not guessed.</p>
+<div class="stickers"><span>🎨 colour palette</span><span>✂️ cut map</span><span>🥁 pacing</span><span>🔊 audio profile</span></div>
+</section>
+<div class="marquee"><div>MEASURED FROM YOUR PIXELS ✦ NO FAKE AI SCORES ✦ RUNS ON YOUR LAPTOP ✦ MEASURED FROM YOUR PIXELS ✦ NO FAKE AI SCORES ✦ RUNS ON YOUR LAPTOP ✦&nbsp;</div></div>
+
+<main>
+<section id="analyze" class="card">
+<h2>🎞️ Analyze a video</h2>
+<div id="drop" class="drop" tabindex="0">
+<input type="file" id="file" accept="video/*,.mkv" hidden>
+<p class="big">Drop your video here</p><p>or click to choose · MP4 / MOV / WebM / MKV · up to 200 MB · never stored</p>
+</div>
+<p id="status" role="status"></p>
+<div class="linkrow"><input id="url" placeholder="Or paste a video link for metadata only…">
+<button id="linkBtn" class="ghost">Inspect link</button></div>
+<div id="linkOut"></div>
+<div id="result" hidden>
+<div class="stats" id="stats"></div>
+<h3>Colour palette <small>(measured from sampled frames)</small></h3><div id="palette" class="palette"></div>
+<h3>Scene strip</h3><div id="thumbs" class="thumbs"></div>
+<h3>Brightness timeline</h3><canvas id="chart" width="900" height="180"></canvas>
+<h3>Cut map</h3><div id="cuts"></div>
+<h3>Audio</h3><div id="audio"></div>
+<h3>✏️ Editing blueprint</h3><div id="blueprint" class="grid"></div>
+<p class="honest" id="honesty"></p>
+<button id="exportBtn">⬇ Export report (.txt)</button>
+</div></section>
+
+<section id="styles" class="card"><h2>🎨 Style library</h2>
+<input id="styleSearch" placeholder="Search styles… (warm, neon, vintage)">
+<div id="styleGrid" class="grid"></div>
+<h3>Free creator resources</h3><div id="resources" class="grid"></div></section>
+
+<section id="ask" class="card"><h2>💬 Editing assistant</h2>
+<p class="honest">Rule-based helper, not an AI model. Ask about transitions, grading, captions, music, export…</p>
+<div id="chat"></div>
+<div class="linkrow"><input id="q" placeholder="How do I do a zoom transition?"><button id="askBtn">Ask</button></div></section>
+
+<section id="history" class="card"><h2>🗂️ History</h2><div id="historyList"></div></section>
+</main>
+<footer>STUDIO LENS · built for creators · your videos stay on your machine</footer>
+<script src="/static/app.js"></script></body></html>

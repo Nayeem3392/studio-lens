@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+opencv-python-headless
+numpy
+imageio-ffmpeg
+yt-dlp
+# Optional (heavy): tempo detection. The app works without it.
+# librosa
