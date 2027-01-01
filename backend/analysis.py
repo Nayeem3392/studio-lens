@@ -15,31 +15,51 @@ import numpy as np
 
 try:
     import cv2
-except Exception:  # pragma: no cover
+except Exception:  # pragma: no cover - exercised only without OpenCV
     cv2 = None
+
+# Frames are sampled down to this size before measuring: fast on CPU-only
+# laptops, plenty for colour/cut/motion statistics.
+SAMPLE_WIDTH, SAMPLE_HEIGHT = 320, 180
+HARD_CUT_DIFF = 26.0  # mean absolute grayscale difference that counts as a cut
 
 
 # ---------- per-frame measurements (BGR uint8 frames) ----------
 
 def frame_stats(frame: np.ndarray) -> dict:
+    """Brightness, contrast, saturation, sharpness and mean RGB of one frame.
+
+    ``frame`` is a BGR uint8 array (OpenCV channel order); values are on the
+    usual 0-255 scale. Tiny frames (<3px) report sharpness 0 rather than
+    failing on the Laplacian slice.
+    """
     f = frame.astype(np.float64)
     b, g, r = f[:, :, 0], f[:, :, 1], f[:, :, 2]
     gray = 0.114 * b + 0.587 * g + 0.299 * r
     mx, mn = f.max(axis=2), f.min(axis=2)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1) * 255, 0)
-    # sharpness: variance of a simple Laplacian
-    lap = (-4 * gray[1:-1, 1:-1] + gray[:-2, 1:-1] + gray[2:, 1:-1]
-           + gray[1:-1, :-2] + gray[1:-1, 2:])
+    # sharpness: variance of a simple Laplacian (needs at least 3x3)
+    if gray.shape[0] >= 3 and gray.shape[1] >= 3:
+        lap = (-4 * gray[1:-1, 1:-1] + gray[:-2, 1:-1] + gray[2:, 1:-1]
+               + gray[1:-1, :-2] + gray[1:-1, 2:])
+        sharpness = round(float(lap.var()), 1)
+    else:
+        sharpness = 0.0
     return {
         "brightness": round(float(gray.mean()), 1),
         "contrast": round(float(gray.std()), 1),
         "saturation": round(float(sat.mean()), 1),
-        "sharpness": round(float(lap.var()), 1),
+        "sharpness": sharpness,
         "mean_rgb": [round(float(r.mean())), round(float(g.mean())), round(float(b.mean()))],
     }
 
 
 def color_style(frame: np.ndarray) -> str:
+    """Classify one frame's colour look from its measured channel means.
+
+    Returns a style-library name (or "Warm"/"Cool", which the blueprint
+    maps to the matching library entry).
+    """
     s = frame_stats(frame)
     r, g, b = s["mean_rgb"]
     if s["saturation"] < 18:
@@ -78,7 +98,13 @@ def palette(frames: list[np.ndarray], colors: int = 6) -> list[dict]:
     return out
 
 
-def scene_cuts(grays: list[np.ndarray], times: list[float], threshold: float = 26.0) -> list[dict]:
+def scene_cuts(grays: list[np.ndarray], times: list[float],
+               threshold: float = HARD_CUT_DIFF) -> list[dict]:
+    """Detect cuts between consecutive sampled grayscale frames.
+
+    A jump to/from near-black is labelled a fade; any other large mean
+    difference is a hard cut. ``times[i]`` is the timestamp of ``grays[i]``.
+    """
     cuts = []
     for i in range(1, len(grays)):
         diff = float(np.abs(grays[i].astype(float) - grays[i - 1].astype(float)).mean())
@@ -96,26 +122,30 @@ def scene_cuts(grays: list[np.ndarray], times: list[float], threshold: float = 2
 
 
 def motion_score(grays: list[np.ndarray]) -> float:
+    """Median frame-to-frame difference, ignoring hard cuts (0 = static)."""
     if len(grays) < 2:
         return 0.0
     diffs = [float(np.abs(grays[i].astype(float) - grays[i - 1].astype(float)).mean())
              for i in range(1, len(grays))]
     # exclude hard cuts so one cut does not fake "camera motion"
-    calm = [d for d in diffs if d <= 26] or diffs
+    calm = [d for d in diffs if d <= HARD_CUT_DIFF] or diffs
     return round(float(np.median(calm)), 2)
 
 
 def text_overlay_heuristic(frame: np.ndarray) -> bool:
     """Edge density in top/bottom bands. A heuristic, labelled as such."""
+    if frame.shape[0] < 4 or frame.shape[1] < 2:
+        return False
     gray = frame.mean(axis=2)
     edges = np.abs(np.diff(gray, axis=1)) > 40
     h = edges.shape[0]
-    top = edges[: int(h * 0.28)].mean()
+    top = edges[: max(1, int(h * 0.28))].mean()
     bottom = edges[int(h * 0.72):].mean()
     return bool(top > 0.06 or bottom > 0.06)
 
 
 def aspect_label(w: int, h: int) -> dict:
+    """Reduced aspect ratio plus which platforms that shape fits."""
     if not w or not h:
         return {"ratio": "unknown", "fit": []}
     ratio = w / h
@@ -135,6 +165,7 @@ def aspect_label(w: int, h: int) -> dict:
 
 
 def pacing(duration: float, cuts: list[dict]) -> dict:
+    """Shot count, cuts/minute, average shot length and a pacing label."""
     shots = len(cuts) + 1
     return {
         "shots": shots,
@@ -148,6 +179,11 @@ def pacing(duration: float, cuts: list[dict]) -> dict:
 # ---------- audio (WAV via stdlib; tempo only if librosa present) ----------
 
 def analyze_wav(path: str | Path) -> dict | None:
+    """Measure loudness/silence/speech-likeness of a 16-bit PCM WAV file.
+
+    Returns None for unreadable/unsupported files. Tempo is only filled in
+    when the optional (heavy) librosa is already installed.
+    """
     try:
         with wave.open(str(path), "rb") as wf:
             sr, n, ch, width = wf.getframerate(), wf.getnframes(), wf.getnchannels(), wf.getsampwidth()
@@ -193,6 +229,10 @@ def _thumb(frame: np.ndarray) -> str | None:
 
 
 def analyze_video(path: str | Path, max_samples: int = 240) -> dict:
+    """Sample up to ``max_samples`` frames and measure the whole video.
+
+    Raises RuntimeError without OpenCV, ValueError for unreadable files.
+    """
     if cv2 is None:
         raise RuntimeError("OpenCV is not installed. Run: pip install -r requirements.txt")
     cap = cv2.VideoCapture(str(path))
@@ -206,18 +246,20 @@ def analyze_video(path: str | Path, max_samples: int = 240) -> dict:
 
     frames, grays, times, stats = [], [], [], []
     idx = 0
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if idx % step == 0:
-            small = cv2.resize(frame, (320, 180))
-            frames.append(small)
-            grays.append(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
-            times.append(idx / fps if fps else len(times) * 0.5)
-            stats.append(frame_stats(small))
-        idx += 1
-    cap.release()
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if idx % step == 0:
+                small = cv2.resize(frame, (SAMPLE_WIDTH, SAMPLE_HEIGHT))
+                frames.append(small)
+                grays.append(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+                times.append(idx / fps if fps else len(times) * 0.5)
+                stats.append(frame_stats(small))
+            idx += 1
+    finally:
+        cap.release()
     if not frames:
         raise ValueError("No frames could be read from this video.")
     if not duration:
@@ -225,6 +267,7 @@ def analyze_video(path: str | Path, max_samples: int = 240) -> dict:
 
     votes = Counter(color_style(f) for f in frames)
     cuts = scene_cuts(grays, times)
+    motion = motion_score(grays)
     # thumbnails: first frame, each cut (max 8), last frame
     thumb_idx = sorted({0, len(frames) - 1} |
                        {min(range(len(times)), key=lambda i: abs(times[i] - c["time"])) for c in cuts[:8]})
@@ -242,9 +285,9 @@ def analyze_video(path: str | Path, max_samples: int = 240) -> dict:
         "avg_saturation": round(float(np.mean([s["saturation"] for s in stats])), 1),
         "avg_sharpness": round(float(np.mean([s["sharpness"] for s in stats])), 1),
         "brightness_timeline": [{"t": round(t, 1), "v": s["brightness"]} for t, s in zip(times, stats)],
-        "motion_score": motion_score(grays),
-        "motion_label": ("High movement" if motion_score(grays) > 6
-                         else "Gentle movement" if motion_score(grays) > 2 else "Mostly static"),
+        "motion_score": motion,
+        "motion_label": ("High movement" if motion > 6
+                         else "Gentle movement" if motion > 2 else "Mostly static"),
         "cuts": cuts,
         "pacing": pacing(duration, cuts),
         "text_overlay_heuristic": bool(np.mean([text_overlay_heuristic(f) for f in frames[::5]]) > 0.4),

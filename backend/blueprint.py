@@ -5,6 +5,8 @@ value from analysis.py, and the assistant is labelled rule-based.
 """
 from __future__ import annotations
 
+from typing import Any
+
 STYLE_LIBRARY = [
     {"name": "Teal & Orange", "vibe": "Hollywood blockbuster", "best_for": "Action, trailers",
      "steps": ["CapCut: Filters, search 'Teal Orange', strength ~70%.",
@@ -45,13 +47,29 @@ RESOURCES = [
 ]
 
 
-def blueprint(result: dict, audio: dict | None = None) -> list[dict]:
-    cards = []
+# analysis.color_style() returns short names for two looks; map them to the
+# matching library entries so the blueprint steps match the measured style.
+_STYLE_ALIASES = {"Warm": "Warm Golden Hour", "Cool": "Cool Cinematic Blue"}
+
+
+def _library_entry(style: str) -> dict[str, Any]:
+    """Style-library entry for a measured style name (Natural fallback)."""
+    name = _STYLE_ALIASES.get(style, style)
+    return next((s for s in STYLE_LIBRARY if s["name"] == name), STYLE_LIBRARY[-1])
+
+
+def blueprint(result: dict[str, Any], audio: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Build editing-blueprint cards from measured analysis values.
+
+    Every card is triggered by a measured value; nothing here invents a
+    measurement. ``audio`` may be None (no readable audio track).
+    """
+    cards: list[dict[str, Any]] = []
     style = result.get("dominant_color_style", "Natural")
-    lib = next((s for s in STYLE_LIBRARY if s["name"] == style), STYLE_LIBRARY[-1])
+    lib = _library_entry(style)
     cards.append({"title": f"Colour grade: {style}", "why": "Most sampled frames voted for this look.",
                   "steps": lib["steps"], "swatches": lib["swatches"]})
-    pace = result.get("pacing", {})
+    pace = result.get("pacing") or {}
     cards.append({"title": f"Pacing: {pace.get('label', 'Steady')}",
                   "why": f"{pace.get('cuts_per_minute', 0)} cuts/min, average shot {pace.get('avg_shot_seconds', 0)}s.",
                   "steps": ["Match it by cutting on action or on the beat.",
@@ -72,7 +90,7 @@ def blueprint(result: dict, audio: dict | None = None) -> list[dict]:
                       "why": "Edge-density heuristic fired in the top/bottom bands (not OCR).",
                       "steps": ["Add captions in CapCut: Text, Auto captions, then style the font.",
                                 "Keep captions inside the safe area for Reels/Shorts."]})
-    fit = result.get("aspect", {}).get("fit", [])
+    fit = (result.get("aspect") or {}).get("fit", [])
     if fit:
         cards.append({"title": f"Format fit: {', '.join(fit)}",
                       "why": f"Aspect ratio {result['aspect'].get('ratio')} at {result.get('width')}x{result.get('height')}.",
@@ -84,7 +102,7 @@ def blueprint(result: dict, audio: dict | None = None) -> list[dict]:
                       "why": "Estimated with librosa beat tracking on the first 30 seconds.",
                       "steps": [f"Search royalty-free libraries for '{mood} music {bpm} BPM'.",
                                 "Cut on the beat for the same energy."]})
-    if audio and audio.get("silence_percent", 0) > 35:
+    if audio and (audio.get("silence_percent") or 0) > 35:
         cards.append({"title": "Lots of silence", "why": f"{audio['silence_percent']}% of the audio is near-silent.",
                       "steps": ["Trim dead air or add music/room tone under quiet parts."]})
     return cards
@@ -112,13 +130,19 @@ _TOPICS = [
 ]
 
 
-def answer(question: str, result: dict | None = None) -> str:
+def answer(question: str, result: dict[str, Any] | None = None) -> str:
+    """Rule-based editing help: keyword topics, honestly labelled.
+
+    ``result`` is the caller's last analysis (its audio may be None); the
+    measured tempo is quoted back for music questions when available.
+    """
     q = question.lower()
     for keys, text in _TOPICS:
         if any(k in q for k in keys):
             extra = ""
-            if result and "music" in q and result.get("audio", {}).get("tempo_bpm"):
-                extra = f" Your analysed video is about {result['audio']['tempo_bpm']} BPM."
+            audio = (result or {}).get("audio") or {}
+            if "music" in q and audio.get("tempo_bpm"):
+                extra = f" Your analysed video is about {audio['tempo_bpm']} BPM."
             return text + extra
     return ("I am a rule-based assistant (no AI model), so I only know editing topics: "
             "transitions, colour grading, captions, music, speed, overlays, green screen and export. "
